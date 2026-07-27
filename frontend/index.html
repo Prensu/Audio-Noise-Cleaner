@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audio Noise Cleaner</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>&#127911; Audio Noise Cleaner</h1>
+      <p class="sub">Removes background noise (hiss, hum, fans, AC) from the audio. The video stream is <strong>copied bit-for-bit</strong> &mdash; never re-encoded &mdash; and verified untouched.</p>
+    </header>
+
+    <section class="card" id="dropzone" aria-label="File picker">
+      <input type="file" id="file-input" hidden>
+      <p class="drop-title">Drop a video or audio file here or <button type="button" class="link" id="browse">browse files</button></p>
+      <p class="muted" id="file-info">Anything FFmpeg can read: mov, mp4, mkv, webm, mp3, wav, m4a, flac&hellip;</p>
+    </section>
+
+    <section class="card options">
+      <div class="field">
+        <label for="preset">Noise reduction preset</label>
+        <select id="preset"></select>
+        <p class="muted" id="preset-desc"></p>
+      </div>
+      <div class="field">
+        <label for="format">Cleaned audio format</label>
+        <select id="format"></select>
+        <p class="muted">FLAC keeps the cleaned audio lossless (MKV/FLAC out); AAC makes smaller files that play anywhere (MP4/M4A out).</p>
+      </div>
+      <label class="checkbox" for="verify">
+        <input type="checkbox" id="verify" checked>
+        <span>Verify the video is untouched (video bitstream MD5 check)</span>
+      </label>
+      <button type="button" class="primary" id="start" disabled>&#127911; Remove background noise</button>
+    </section>
+
+    <section class="card" id="status-section" hidden>
+      <h2>Job status</h2>
+      <div class="bar" role="progressbar"><div id="bar-fill"></div></div>
+      <div class="status" id="status-box">
+        <p id="status-text"></p>
+      </div>
+      <a id="download" class="primary button-link" hidden download>&#11015;&#65039; Download cleaned file</a>
+    </section>
+
+    <section class="card">
+      <h2>Recent jobs</h2>
+      <p class="muted" id="jobs-empty">No jobs yet.</p>
+      <div class="table-wrap">
+        <table id="jobs" hidden>
+          <thead>
+            <tr>
+              <th>File</th><th>Preset</th><th>Status</th><th>Progress</th>
+              <th>In</th><th>Out</th><th>Noise &darr;</th><th>Video</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="muted">FFmpeg <code>afftdn</code> FFT denoiser &middot; video stream-copied, never re-encoded &middot; API docs at <a href="/docs">/docs</a></footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

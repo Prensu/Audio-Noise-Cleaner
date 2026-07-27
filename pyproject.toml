@@ -1,0 +1,16 @@
+[project]
+name = "audio-noise-cleaner"
+version = "0.1.0"
+description = "Self-hosted audio noise cleaner: removes background noise from audio while the video stream is copied bit-for-bit (FastAPI + chunked uploads + Postgres/SQLite job queue + FFmpeg worker)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "psycopg[binary]>=3.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]

@@ -1,0 +1,62 @@
+# One command up: docker compose up --build
+#
+#   nginx (:8080)  -> front door: raised body size, unbuffered SSE
+#   api            -> FastAPI: uploads, jobs, SSE, downloads, web UI
+#   worker         -> separate process: FFmpeg encodes + verify + cleanup
+#   db             -> Postgres 16: job queue (FOR UPDATE SKIP LOCKED)
+#
+# api and worker share the same image and the same storage volume.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: anc
+      POSTGRES_PASSWORD: anc
+      POSTGRES_DB: anc
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U anc -d anc"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    environment: &app_env
+      DATABASE_URL: postgresql://anc:anc@db:5432/anc
+      ANC_STORAGE_DIR: /storage
+    volumes:
+      - storage:/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8001:8000"   # direct API access; nginx on 8081 is the front door
+                      # (8001/8081 chosen so this can run alongside the
+                      #  lossless-video-compressor stack on 8000/8080)
+
+  worker:
+    build: .
+    command: ["python", "-m", "backend.worker"]
+    environment: *app_env
+    volumes:
+      - storage:/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    # Scale encodes horizontally: docker compose up --scale worker=3
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8081:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  storage:
