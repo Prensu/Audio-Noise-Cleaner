@@ -11,6 +11,7 @@ so it approximates the noise floor. More negative = quieter background.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from pathlib import Path
 from typing import Any, Optional
@@ -102,10 +103,13 @@ def measure_noise_floor(input_path: Path | str) -> Optional[float]:
         return None
     floor: Optional[float] = None
     for line in result.stderr.splitlines():
-        if "RMS trough dB" in line:
+        # FFmpeg 8 prints "through" for the RMS trough statistic.
+        if "RMS trough dB:" in line or "RMS through dB:" in line:
             value = line.rsplit(":", 1)[-1].strip()
             try:
-                floor = float(value)  # skips "-inf" / "nan"
+                reading = float(value)
+                if math.isfinite(reading):
+                    floor = reading
             except ValueError:
                 continue
     return floor
