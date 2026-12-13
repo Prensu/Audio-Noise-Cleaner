@@ -69,8 +69,18 @@ def probe(input_path: Path | str) -> dict[str, Any]:
         except (TypeError, ValueError):
             continue
 
+    tags = data.get("format", {}).get("tags", {})
+    creation_time = tags.get("creation_time") or (video or {}).get("tags", {}).get("creation_time")
     return {
         "duration": duration,
+        "creation_time": creation_time,
+        "gpmd_indexes": [
+            s["index"] for s in streams
+            if s.get("codec_type") == "data" and s.get("codec_tag_string") == "gpmd"
+        ],
+        "audio_rates": [
+            int(s.get("sample_rate") or 0) for s in streams if s.get("codec_type") == "audio"
+        ],
         "has_video": video is not None,
         "video_codec": video.get("codec_name") if video else None,
         "width": video.get("width") if video else None,
@@ -83,8 +93,8 @@ def probe(input_path: Path | str) -> dict[str, Any]:
     }
 
 
-def measure_noise_floor(input_path: Path | str) -> Optional[float]:
-    """Estimated noise floor (dB) of the first audio stream, or None.
+def measure_noise_floor(input_path: Path | str, stream_index: int = 0) -> Optional[float]:
+    """Estimated noise floor (dB) of the selected audio stream, or None.
 
     Non-fatal by design: measurement failures must never fail a job.
     """
@@ -93,7 +103,7 @@ def measure_noise_floor(input_path: Path | str) -> Optional[float]:
         "-v", "info",
         "-nostdin",
         "-i", str(input_path),
-        "-map", "0:a:0",
+        "-map", f"0:a:{stream_index}",
         "-af", "astats=measure_perchannel=none",
         "-f", "null",
         "-",

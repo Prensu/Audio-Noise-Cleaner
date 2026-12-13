@@ -14,6 +14,8 @@ Filters used:
 """
 from __future__ import annotations
 
+import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,7 +27,31 @@ class Preset:
     name: str
     label: str
     description: str
-    afilter: str  # the ffmpeg -af filter chain
+    reduction: int
+    max_floor: int
+    before: tuple[str, ...] = ()
+    after: tuple[str, ...] = ()
+
+    def audio_filter(self, rate: int, measured: float | None) -> str:
+        # Tracking can misclassify sustained louder noise as signal. Use a
+        # bounded estimate per track when available, otherwise track live.
+        if measured is not None and math.isfinite(measured) and measured >= -80:
+            settings = f"nf={min(self.max_floor, measured):.2f}:tn=0"
+        else:
+            settings = f"nf={self.max_floor}:tn=1"
+        denoise = f"afftdn=nr={self.reduction}:{settings}"
+
+        # afftdn buffers two hops, each floor(sample_rate / 80) samples.
+        # Flush the tail before trimming the latency. Subtract only our own
+        # delay, preserving the original A/V offset and timestamp gaps.
+        delay = 2 * (rate // 80)
+        filters = list(self.before)
+        if delay:
+            filters.append(f"apad=pad_len={delay}")
+        filters.append(denoise)
+        if delay:
+            filters.extend((f"atrim=start_sample={delay}", f"asetpts=PTS-round({delay}/SR/TB)"))
+        return ",".join([*filters, *self.after])
 
 
 PRESETS: dict[str, Preset] = {
@@ -36,16 +62,16 @@ PRESETS: dict[str, Preset] = {
             "Gentle FFT denoising only. Safest choice: removes light hiss "
             "without touching the character of the audio."
         ),
-        afilter="afftdn=nr=8:nf=-30:tn=1",
+        reduction=8, max_floor=-30,
     ),
     "standard": Preset(
         name="standard",
         label="Standard (hiss, hum, fans)",
         description=(
-            "Rumble cut below 60 Hz plus adaptive FFT denoising. Good default "
+            "Rumble cut below 60 Hz plus calibrated FFT denoising. Good default "
             "for camera/phone footage with fan, AC or room noise."
         ),
-        afilter="highpass=f=60,afftdn=nr=12:nf=-25:tn=1",
+        reduction=12, max_floor=-25, before=("highpass=f=60",),
     ),
     "strong": Preset(
         name="strong",
@@ -54,7 +80,7 @@ PRESETS: dict[str, Preset] = {
             "Aggressive: band-limits to 80 Hz-12 kHz and applies heavy FFT "
             "denoising. For loud constant noise; may dull the audio slightly."
         ),
-        afilter="highpass=f=80,lowpass=f=12000,afftdn=nr=20:nf=-22:tn=1",
+        reduction=20, max_floor=-22, before=("highpass=f=80", "lowpass=f=12000"),
     ),
     "voice": Preset(
         name="voice",
@@ -63,10 +89,8 @@ PRESETS: dict[str, Preset] = {
             "Tuned for talking videos: speech band-pass, denoising, then "
             "EBU R128 loudness normalization for consistent volume."
         ),
-        afilter=(
-            "highpass=f=100,lowpass=f=10000,afftdn=nr=18:nf=-25:tn=1,"
-            "loudnorm=I=-16:TP=-1.5:LRA=11"
-        ),
+        reduction=18, max_floor=-25, before=("highpass=f=100", "lowpass=f=10000"),
+        after=("loudnorm=I=-16:TP=-1.5:LRA=11",),
     ),
 }
 
@@ -125,6 +149,10 @@ def build_command(
     fmt: AudioFormat,
     *,
     has_video: bool,
+    audio_tracks: Sequence[tuple[int, float | None]] = ((0, None),),
+    creation_time: str | None = None,
+    gpmd_indexes: tuple[int, ...] = (),
+    telemetry_file: Path | None = None,
 ) -> list[str]:
     """Build the full ffmpeg command for one cleaning job.
 
@@ -142,21 +170,27 @@ def build_command(
     ]
     if has_video:
         if fmt.name == "flac":
-            # MKV output: copy video, all audio, and subtitles as-is; only the
-            # audio codec/filter is overridden. Data/timecode tracks (e.g. the
-            # 'tmcd' stream in iPhone/camera .MOV files) are intentionally NOT
-            # mapped -- Matroska only supports audio/video/subtitles and would
-            # fail with "Could not write header" otherwise.
+            # Matroska cannot mux a timed gpmd track. Keep it as an
+            # extractable, data-only MP4 attachment with packet timings.
             cmd += ["-map", "0:v", "-map", "0:a", "-map", "0:s?", "-c", "copy"]
+            if telemetry_file:
+                cmd += ["-attach", str(telemetry_file),
+                        "-metadata:s:t:0", "mimetype=application/mp4",
+                        "-metadata:s:t:0", "filename=gopro-telemetry.mp4"]
         else:
-            # MP4 output: keep video + audio (mp4 is picky about subtitles,
-            # and data/timecode tracks are dropped here too).
             cmd += ["-map", "0:v", "-map", "0:a", "-c:v", "copy"]
+            # Map only GoPro data. Other tracks such as tmcd may not mux.
+            for index in gpmd_indexes:
+                cmd += ["-map", f"0:{index}"]
+            if gpmd_indexes:
+                cmd += ["-c:d", "copy", "-tag:d", "gpmd"]
+        if creation_time:
+            cmd += ["-metadata", f"creation_time={creation_time}"]
     else:
-        # Audio-only input (mp3/wav/m4a/...): clean the first audio stream.
         cmd += ["-map", "0:a:0"]
     cmd += list(fmt.audio_args)
-    cmd += ["-af", preset.afilter]
+    for index, (rate, floor) in enumerate(audio_tracks):
+        cmd += [f"-filter:a:{index}", preset.audio_filter(rate, floor)]
     if has_video and fmt.mux_args:
         cmd += list(fmt.mux_args)
     cmd += ["-progress", "pipe:1", str(output_path)]

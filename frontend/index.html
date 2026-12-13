@@ -29,6 +29,7 @@
         <label for="format">Cleaned audio format</label>
         <select id="format"></select>
         <p class="muted">FLAC keeps the cleaned audio lossless (MKV/FLAC out); AAC makes smaller files that play anywhere (MP4/M4A out).</p>
+        <p class="muted">GoPro exports keep telemetry when available. It may include GPS coordinates. MP4 keeps a timed track and MKV includes an attachment.</p>
       </div>
       <label class="checkbox" for="verify">
         <input type="checkbox" id="verify" checked>
@@ -54,7 +55,7 @@
           <thead>
             <tr>
               <th>File</th><th>Preset</th><th>Status</th><th>Progress</th>
-              <th>In</th><th>Out</th><th>Noise &darr;</th><th>Video</th>
+              <th>In</th><th>Out</th><th>Est. noise floor change</th><th>Video</th>
             </tr>
           </thead>
           <tbody id="jobs-body"></tbody>

@@ -78,14 +78,22 @@ Open [http://localhost:8000](http://localhost:8000). Local mode uses SQLite, so 
 
 ## Noise Reduction Presets
 
-| Preset     | Filter chain                                             | Best for                             |
-| ---------- | -------------------------------------------------------- | ------------------------------------ |
-| `light`    | `afftdn=nr=8:nf=-30:tn=1`                                | Light hiss and mild background noise |
-| `standard` | `highpass=f=60,afftdn=nr=12:nf=-25:tn=1`                 | Typical phone or camera recordings   |
-| `strong`   | `highpass=f=80,lowpass=f=12000,afftdn=nr=20:nf=-22:tn=1` | Strong constant noise                |
-| `voice`    | speech band-pass + `afftdn` + `loudnorm`                 | Speech, podcasts, and talking videos |
+| Preset | Processing | Best for |
+| --- | --- | --- |
+| `light` | 8 dB FFT reduction | Light hiss |
+| `standard` | 60 Hz high-pass, 12 dB FFT reduction | Camera recordings |
+| `strong` | 80 Hz–12 kHz band-pass, 20 dB FFT reduction | Loud, steady noise |
+| `voice` | 100 Hz–10 kHz band-pass, 18 dB FFT reduction and loudness normalization | Speech |
 
-`afftdn` is FFmpeg's FFT-based denoiser. It works best for steady noise such as hum, fan noise, or air-conditioner noise. It is not meant to remove sudden sounds like door slams or voices in the background.
+The numbers are filter settings. Actual reduction varies. The cleaner estimates
+each track's noise floor from its quietest RMS window, limits the value for the
+selected preset and uses it to configure FFmpeg’s `afftdn`. If a usable
+measurement is unavailable it enables adaptive tracking. The filter delay is
+compensated per track, including the last samples of the recording.
+
+The displayed change compares estimated noise floors on the first audio track.
+A quiet pause, wind gusts or continuous speech can make this a poor guide to
+perceived improvement. Listen to a representative section before sharing.
 
 ## Output Formats
 
@@ -99,6 +107,25 @@ Open [http://localhost:8000](http://localhost:8000). Local mode uses SQLite, so 
 The video stream is copied directly instead of being re-encoded. That means the original video quality is preserved while only the audio is changed.
 
 After each job, the worker verifies that the processed video stream still matches the source video stream. The UI shows a verification status when the check passes.
+
+### GoPro recordings
+
+The cleaner preserves the recording timestamp when available and copies
+GoPro `gpmd` telemetry into MP4. MKV stores it in a data-only MP4 attachment
+named `gopro-telemetry.mp4`. The attachment keeps timed samples for extraction.
+Players expecting a native telemetry track may ignore it. Other camera data
+tracks, including timecode, are outside this mapping.
+
+**Check before sharing.** Telemetry can include GPS coordinates. Keep the
+original camera file for editing and workflows that need proprietary metadata.
+
+To extract telemetry from a cleaned MKV into a new file, run
+
+```bash
+ffmpeg -n -dump_attachment:t:0 gopro-telemetry.mp4 -i cleaned.mkv \
+  -map 0:v:0 -c copy -frames:v 0 -f null -
+ffprobe -v error -select_streams d -show_streams gopro-telemetry.mp4
+```
 
 ## Architecture
 
@@ -151,6 +178,45 @@ Run the pipeline test with:
 ```bash
 uv run python tests/test_pipeline.py
 ```
+
+### Synthetic GoPro tests
+
+Use Python 3.10+ and FFmpeg/ffprobe with libx264, 8/10-bit libx265, AAC and FLAC.
+Check the version if you are verifying FFmpeg 8. On Ubuntu, install missing
+tools with `sudo apt install ffmpeg python3-venv`. From the project root run
+
+```bash
+ffmpeg -version | head -1
+ffprobe -version | head -1
+python3 -m venv .venv
+.venv/bin/python -m pip install 'pytest>=8'
+unset DATABASE_URL ANC_DATABASE_URL  # Keep the queue test on temporary SQLite
+.venv/bin/python -m pytest -q -rsx
+ANC_GOPRO_FULL=1 .venv/bin/python -m pytest -q -rsx -s
+```
+
+For a separate FFmpeg installation, set `ANC_FFMPEG_BIN` and `ANC_FFPROBE_BIN`
+to the absolute executable paths before running pytest. The default run uses
+640×360 proxies. Full mode requires the encoders and uses these native sizes.
+
+| Camera | Dimensions | Frame rate | HEVC pixel format |
+| --- | --- | --- | --- |
+| HERO9 Black | 5120×2880 | 30000/1001 | 8-bit 4:2:0 |
+| HERO10 Black | 3840×2160 | 120000/1001 | 8-bit 4:2:0 |
+| HERO13 Black | 5312×2988 | 60000/1001 | 10-bit 4:2:0 |
+
+The two-second MP4s have stereo 48 kHz AAC, seeded noise, two flashes with
+tones and two synthetic `gpmd` packets. The standard preset runs on both AAC/MP4
+and FLAC/MKV. Tests check compressed video hashes, frame times, decoded flash
+positions, audio timing, noise between tones, color tags and container metadata.
+Generation uses three x265 frame threads. Run serially on a 16 GB laptop.
+No GPU or camera files are required.
+
+The suite checks for less than 2 ms of added delay, over 3 dB of steady
+noise reduction at two input levels and matching telemetry packet hashes and
+timestamps, including after extraction from MKV. Separate tests check the
+end of the recording at 44.1 and 48 kHz across all presets. Use actual
+camera files to assess wind noise, long recordings and editor compatibility.
 
 ## Troubleshooting
 

@@ -30,6 +30,12 @@ function fmtDb(n) {
   return `${Number(n).toFixed(1)} dB`;
 }
 
+function noiseChange(drop) {
+  if (!Number.isFinite(drop)) return "\u2013";
+  if (drop === 0) return "no change";
+  return `${drop > 0 ? "\u2193" : "\u2191"} ${fmtDb(Math.abs(drop))}`;
+}
+
 async function api(path, options = {}) {
   const res = await fetch(path, options);
   if (!res.ok) {
@@ -137,7 +143,7 @@ function doneSummary(job) {
   const after = fmtDb(job.noise_after);
   if (before && after && job.noise_reduction_db !== null && job.noise_reduction_db !== undefined) {
     parts.push(
-      `noise floor ${before} \u2192 ${after} (\u2193 ${job.noise_reduction_db} dB quieter background)`
+      `estimated noise floor ${before} \u2192 ${after} (${noiseChange(job.noise_reduction_db)})`
     );
   }
   if (job.verified === 1) {
@@ -214,10 +220,7 @@ async function refreshJobs() {
     const tr = document.createElement("tr");
     const video =
       j.verified === 1 ? "\u2705 untouched" : j.verified === 0 ? "\u26A0\uFE0F" : "\u2013";
-    const noiseDrop =
-      j.noise_reduction_db !== null && j.noise_reduction_db !== undefined
-        ? `\u2193 ${j.noise_reduction_db} dB`
-        : "\u2013";
+    const noiseDrop = noiseChange(j.noise_reduction_db);
     const cells = [
       j.original_filename,
       j.profile,
