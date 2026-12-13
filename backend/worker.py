@@ -50,6 +50,7 @@ def process_job(job: dict[str, Any]) -> None:
 
     db.update_job(job_id, stage="analyzing", output_path=str(output_path))
     noise_before = measure_noise_floor(input_path)
+    info["noise_floor"] = noise_before
 
     # Throttle DB writes: at most ~1/second or every full percent.
     last = {"pct": -1.0, "at": 0.0}
